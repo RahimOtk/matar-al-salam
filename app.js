@@ -15,7 +15,47 @@
     });
   });
 
-  /* ---------- ratings (Supabase, shared database) ---------- */
+  /* ---------- theme (dark default, saved) ---------- */
+  var themeBtn = document.getElementById("theme-btn");
+  function applyTheme(t) {
+    document.documentElement.setAttribute("data-theme", t);
+    if (themeBtn) themeBtn.textContent = t === "light" ? "🌙" : "☀️";
+  }
+  var savedTheme = null;
+  try { savedTheme = localStorage.getItem("ms-theme"); } catch (e) {}
+  applyTheme(savedTheme === "light" ? "light" : "dark");
+  if (themeBtn) themeBtn.addEventListener("click", function () {
+    var next = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light";
+    try { localStorage.setItem("ms-theme", next); } catch (e) {}
+    applyTheme(next);
+  });
+
+  /* ---------- search (chapters + characters) ---------- */
+  var searchInput = document.getElementById("site-search");
+  var searchEmpty = document.getElementById("search-empty");
+  if (searchInput) {
+    searchInput.addEventListener("input", function () {
+      var q = searchInput.value.trim();
+      var hits = 0;
+      document.querySelectorAll("[data-search]").forEach(function (el) {
+        var ok = !q || el.getAttribute("data-search").indexOf(q) !== -1;
+        el.style.display = ok ? "" : "none";
+        if (ok) hits++;
+      });
+      if (searchEmpty) searchEmpty.style.display = q && !hits ? "" : "none";
+    });
+  }
+
+  /* ---------- resume reading ---------- */
+  var resumeBtn = document.getElementById("resume-btn");
+  var savedProg = null;
+  try { savedProg = JSON.parse(localStorage.getItem("ms-progress") || "null"); } catch (e) {}
+  if (resumeBtn && savedProg && savedProg.chapter) {
+    resumeBtn.style.display = "";
+    resumeBtn.href = "chapter-" + savedProg.chapter + ".html";
+    resumeBtn.textContent = "📖 أكمل القراءة — الفصل " + savedProg.chapter;
+  }
+
   var SB_URL = "https://pxtxbymaynhjgjzebblu.supabase.co";
   var SB_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InB4dHhieW1heW5oamdqemViYmx1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTg3Mzc1MzksImV4cCI6MjExNDMxMzUzOX0.O4hUmMlliHZxqY1MRjKWF8zob9ZpNf8nAaMZ4KaqTiI";
   var sb = null;
@@ -91,11 +131,16 @@
       var comment = document.getElementById("rate-comment").value.trim();
       var doneEl = document.getElementById("rate-done");
       var errEl = document.getElementById("rate-error");
+      var formErrEl = document.getElementById("rate-form-error");
       var submitBtn = document.getElementById("rate-submit");
       if (doneEl) doneEl.style.display = "none";
       if (errEl) errEl.style.display = "none";
-      if (!picked) { alert("اختر عدد النجوم أولاً ⭐"); return; }
-      if (!comment) { alert("اكتب رأيك من فضلك"); return; }
+      function showFormError(msg) {
+        if (formErrEl) { formErrEl.textContent = msg; formErrEl.style.display = ""; }
+      }
+      if (formErrEl) formErrEl.style.display = "none";
+      if (!picked) { showFormError("اختر عدد النجوم أولاً ⭐"); return; }
+      if (!comment) { showFormError("اكتب رأيك من فضلك"); return; }
       if (!sb) {
         if (errEl) errEl.style.display = "";
         return;
@@ -128,19 +173,92 @@
     plus.addEventListener("click", function () { fs = Math.min(24, fs + 1.5); body.style.fontSize = fs + "px"; });
   }
 
-  /* ---------- reading progress ---------- */
+  /* ---------- reading progress (bar + save position) ---------- */
   var prog = document.getElementById("progress");
-  if (prog) {
+  var chapterBody = document.querySelector(".chapter-body");
+  var chapterNum = chapterBody ? parseInt(chapterBody.getAttribute("data-chapter"), 10) : 0;
+  var lastSave = 0;
+  function saveProgress() {
+    if (!chapterNum) return;
+    var now = Date.now();
+    if (now - lastSave < 1000) return;
+    lastSave = now;
+    try {
+      localStorage.setItem("ms-progress", JSON.stringify({
+        chapter: chapterNum, scroll: window.scrollY, at: now
+      }));
+    } catch (e) {}
+  }
+  if (prog || chapterNum) {
     window.addEventListener("scroll", function () {
       var h = document.documentElement;
       var max = h.scrollHeight - h.clientHeight;
-      prog.style.width = (max > 0 ? (h.scrollTop / max) * 100 : 0) + "%";
+      if (prog) prog.style.width = (max > 0 ? (h.scrollTop / max) * 100 : 0) + "%";
+      saveProgress();
     }, { passive: true });
   }
+  /* restore saved scroll position on the chapter page */
+  if (chapterNum) {
+    try {
+      var p = JSON.parse(localStorage.getItem("ms-progress") || "null");
+      if (p && p.chapter === chapterNum && p.scroll > 200) {
+        window.addEventListener("load", function () {
+          setTimeout(function () { window.scrollTo(0, p.scroll); }, 150);
+        });
+      }
+    } catch (e) {}
+  }
 
-  /* ---------- music player ---------- */
+  /* ---------- share buttons (chapter pages) ---------- */
+  var shareCopy = document.getElementById("share-copy");
+  var shareDone = document.getElementById("share-done");
+  if (shareCopy) {
+    shareCopy.addEventListener("click", function () {
+      var url = window.location.href;
+      function done() { if (shareDone) shareDone.style.display = ""; }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(url).then(done).catch(function () { fallbackCopy(url); done(); });
+      } else { fallbackCopy(url); done(); }
+      function fallbackCopy(text) {
+        var ta = document.createElement("textarea");
+        ta.value = text; document.body.appendChild(ta); ta.select();
+        try { document.execCommand("copy"); } catch (e) {}
+        document.body.removeChild(ta);
+      }
+    });
+  }
+
+  /* ---------- Chapter 7 notify form (local only for now) ---------- */
+  var notifyForm = document.getElementById("notify-form");
+  if (notifyForm) {
+    var savedEmail = null;
+    try { savedEmail = localStorage.getItem("ch7-notify"); } catch (e) {}
+    if (savedEmail) {
+      var doneEl = document.getElementById("notify-done");
+      if (doneEl) { doneEl.textContent = "✓ بريدك محفوظ (" + savedEmail + ") — سنعلمك عند صدور الفصل السابع."; doneEl.style.display = ""; }
+    }
+    notifyForm.addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      var emailEl = document.getElementById("notify-email");
+      var done = document.getElementById("notify-done");
+      var err = document.getElementById("notify-error");
+      var email = emailEl ? emailEl.value.trim() : "";
+      if (done) done.style.display = "none";
+      if (err) err.style.display = "none";
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        if (err) err.style.display = "";
+        return;
+      }
+      try { localStorage.setItem("ch7-notify", email); } catch (e) {}
+      if (done) done.style.display = "";
+    });
+  }
+
+  /* ---------- music player (circular FAB, collapsed by default) ---------- */
   var audio = document.getElementById("chapter-audio");
   var playBtn = document.getElementById("play-btn");
+  var fab = document.getElementById("music-fab");
+  var fabClose = document.getElementById("fab-close");
   var vol = document.getElementById("vol");
   var muteBtn = document.getElementById("mute-btn");
   var rainBtn = document.getElementById("rain-btn");
@@ -148,11 +266,16 @@
   if (audio && playBtn) {
     audio.volume = vol ? parseFloat(vol.value) : 0.8;
     playBtn.addEventListener("click", function () {
+      /* first tap expands the panel, then toggles play/pause */
+      if (fab && !fab.classList.contains("open")) fab.classList.add("open");
       if (audio.paused) {
         audio.play().catch(function () { /* autoplay blocked until gesture */ });
       } else {
         audio.pause();
       }
+    });
+    if (fabClose) fabClose.addEventListener("click", function () {
+      if (fab) fab.classList.remove("open");
     });
     audio.addEventListener("play", function () {
       playBtn.textContent = "⏸";
