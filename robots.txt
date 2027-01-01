@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://rahimotk.github.io/matar-al-salam/sitemap.xml
